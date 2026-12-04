@@ -11,7 +11,7 @@ Projet Python collaboratif.
 Ouvrez votre terminal (WSL / Linux / Mac / Git Bash) et renseignez votre nom et l'adresse e-mail associée à votre compte GitHub :
 
 ```
-git config --global user.name "Votre Prénom Nom"
+git config --global user.name "Votre Pseudo"
 git config --global user.email "votre.email@exemple.com"
 
 ```
