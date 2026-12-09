@@ -7,10 +7,10 @@ import matplotlib.pyplot as plt
 
 def charger_mgxs_openmc(
     fichier_mgxs,
-    mat_zone1="CRAYON",
-    mat_zone2="MELANGE",
+    mat_zone1="COEUR",
+    mat_zone2="EAU",
     nb_groupes=None,
-    script_omc="calcul_mgxs.py",
+    script_omc="omc.py",
 ):
     """Lit un fichier de sections efficaces généré par OpenMC (1 ou 2 groupes).
 
@@ -18,18 +18,24 @@ def charger_mgxs_openmc(
     avec l'option `-g <nb_groupes>` pour le générer.
     """
     if not os.path.exists(fichier_mgxs):
-        if not script_omc or not os.path.exists(script_omc):
+        chemin_script = script_omc
+        if chemin_script and not os.path.exists(chemin_script):
+            candidat = os.path.join(os.path.dirname(os.path.abspath(__file__)), chemin_script)
+            if os.path.exists(candidat):
+                chemin_script = candidat
+
+        if not chemin_script or not os.path.exists(chemin_script):
             raise FileNotFoundError(
                 f"Le fichier '{fichier_mgxs}' n'existe pas et le script OpenMC '{script_omc}' est introuvable."
             )
-        cmd = [sys.executable, script_omc]
+        cmd = [sys.executable, chemin_script]
         if nb_groupes is not None:
             cmd += ["-g", str(nb_groupes)]
         print(f"[OpenMC] '{fichier_mgxs}' absent -> exécution de : {' '.join(cmd)}")
         subprocess.run(cmd, check=True)
         if not os.path.exists(fichier_mgxs):
             raise FileNotFoundError(
-                f"Le script '{script_omc}' s'est terminé sans créer '{fichier_mgxs}'."
+                f"Le script '{chemin_script}' s'est terminé sans créer '{fichier_mgxs}'."
             )
 
     donnees = {}
@@ -72,9 +78,9 @@ def charger_mgxs_openmc(
     if z2_key not in donnees:
         raise KeyError(f"Matériau '{mat_zone2}' introuvable dans '{fichier_mgxs}'. Disponibles : {list(donnees.keys())}")
 
-    # Réordonne par énergie décroissante (emin décroissant) : 0 = rapide, 1 = thermique
+    # Réordonne par vitesse décroissante (1/v croissant) : 0 = rapide, 1 = thermique
     for cle in (z1_key, z2_key):
-        donnees[cle].sort(key=lambda d: d["emin"], reverse=True)
+        donnees[cle].sort(key=lambda d: d["1/v"])
 
     return donnees[z1_key], donnees[z2_key]
 
@@ -169,9 +175,9 @@ class Diffusion1Grp(Diffusion2DBase):
         reflecteur=True,
         cl_ext="zero",
         fichier_mgxs=None,
-        script_omc="calcul_mgxs.py",
-        mat_zone1="CRAYON",
-        mat_zone2="MELANGE",
+        script_omc="omc.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
         fichier_npz="flux_diff_1grp.npz",
         fichier_png="flux_2D_1grp.png",
     ):
@@ -337,9 +343,9 @@ class Diffusion2Grp(Diffusion2DBase):
         reflecteur=True,
         cl_ext="zero",
         fichier_mgxs=None,
-        script_omc="calcul_mgxs.py",
-        mat_zone1="CRAYON",
-        mat_zone2="MELANGE",
+        script_omc="omc.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
         fichier_npz="flux_diff_2grp.npz",
         fichier_png="flux_2D_2grp.png",
     ):
@@ -363,7 +369,7 @@ class Diffusion2Grp(Diffusion2DBase):
             if len(grp_z1) != 2:
                 raise ValueError(f"'{fichier_mgxs}' contient {len(grp_z1)} groupes (2 attendus pour Diffusion2Grp).")
 
-            # Après tri par énergie décroissante : index 0 = rapide, index 1 = thermique
+            # Après tri par 1/v croissant : index 0 = rapide, index 1 = thermique
             c0, c1 = grp_z1[0], grp_z1[1]
             e0, e1 = grp_z2[0], grp_z2[1]
 
@@ -581,41 +587,41 @@ class Diffusion2Grp(Diffusion2DBase):
 
 
 if __name__ == "__main__":
-    # Exemple 1 : Cellule crayon REP à 1 groupe (lance OpenMC si le fichier n'existe pas)
+    # Exemple 1 : Réacteur 2D 1 groupe COEUR / EAU (lance omc.py si le fichier n'existe pas)
     sim1 = Diffusion1Grp(
         xmin=0.0,
-        xmid=0.35,
-        xmax=0.63,
+        xmid=50.0,
+        xmax=100.0,
         ymin=0.0,
-        ymid=0.35,
-        ymax=0.63,
-        dx=0.01,
-        dy=0.01,
-        t_max=5e-7,
-        cl_ext="reflexion",
+        ymid=50.0,
+        ymax=100.0,
+        dx=1.0,
+        dy=1.0,
+        t_max=1e-2,
+        cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_1grp.txt",
-        script_omc="calcul_mgxs.py",
-        mat_zone1="CRAYON",
-        mat_zone2="MELANGE",
+        script_omc="omc.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
     )
     sim1.run(show=False)
 
-    # Exemple 2 : Cellule crayon REP à 2 groupes (lance OpenMC si le fichier n'existe pas)
+    # Exemple 2 : Réacteur 2D 2 groupes COEUR / EAU (lance omc.py si le fichier n'existe pas)
     sim2 = Diffusion2Grp(
         xmin=0.0,
-        xmid=0.35,
-        xmax=0.63,
+        xmid=50.0,
+        xmax=100.0,
         ymin=0.0,
-        ymid=0.35,
-        ymax=0.63,
-        dx=0.01,
-        dy=0.01,
-        t_max=5e-7,
-        cl_ext="reflexion",
+        ymid=50.0,
+        ymax=100.0,
+        dx=1.0,
+        dy=1.0,
+        t_max=1e-3,
+        cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_2grp.txt",
-        script_omc="calcul_mgxs.py",
-        mat_zone1="CRAYON",
-        mat_zone2="MELANGE",
+        script_omc="omc.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
     )
     sim2.run(show=False)
 
