@@ -1,5 +1,82 @@
+import os
+import subprocess
+import sys
 import numpy as np
 import matplotlib.pyplot as plt
+
+
+def charger_mgxs_openmc(
+    fichier_mgxs,
+    mat_zone1="CRAYON",
+    mat_zone2="MELANGE",
+    nb_groupes=None,
+    script_omc="calcul_mgxs.py",
+):
+    """Lit un fichier de sections efficaces généré par OpenMC (1 ou 2 groupes).
+
+    Si `fichier_mgxs` n'existe pas encore, lance automatiquement `script_omc`
+    avec l'option `-g <nb_groupes>` pour le générer.
+    """
+    if not os.path.exists(fichier_mgxs):
+        if not script_omc or not os.path.exists(script_omc):
+            raise FileNotFoundError(
+                f"Le fichier '{fichier_mgxs}' n'existe pas et le script OpenMC '{script_omc}' est introuvable."
+            )
+        cmd = [sys.executable, script_omc]
+        if nb_groupes is not None:
+            cmd += ["-g", str(nb_groupes)]
+        print(f"[OpenMC] '{fichier_mgxs}' absent -> exécution de : {' '.join(cmd)}")
+        subprocess.run(cmd, check=True)
+        if not os.path.exists(fichier_mgxs):
+            raise FileNotFoundError(
+                f"Le script '{script_omc}' s'est terminé sans créer '{fichier_mgxs}'."
+            )
+
+    donnees = {}
+    mat_courant = None
+    lecture_moyennes = False
+    entetes = None
+
+    with open(fichier_mgxs, "r", encoding="utf-8") as f:
+        for ligne in f:
+            s = ligne.strip()
+            if not s:
+                continue
+
+            if s.startswith("====") and "MATERIAU" in s:
+                nom = s.split(":", 1)[1].replace("=", "").strip().upper()
+                mat_courant = nom
+                donnees[mat_courant] = []
+                lecture_moyennes = False
+                entetes = None
+            elif s.startswith("# MOYENNES"):
+                lecture_moyennes = True
+                entetes = None
+            elif s.startswith("# ECARTS-TYPES"):
+                lecture_moyennes = False
+            elif lecture_moyennes and mat_courant is not None:
+                morceaux = s.split()
+                if entetes is None:
+                    entetes = morceaux
+                else:
+                    valeurs = {}
+                    for cle, val_str in zip(entetes, morceaux):
+                        val = float(val_str)
+                        valeurs[cle] = 0.0 if np.isnan(val) else val
+                    donnees[mat_courant].append(valeurs)
+
+    z1_key = mat_zone1.upper()
+    z2_key = mat_zone2.upper()
+    if z1_key not in donnees:
+        raise KeyError(f"Matériau '{mat_zone1}' introuvable dans '{fichier_mgxs}'. Disponibles : {list(donnees.keys())}")
+    if z2_key not in donnees:
+        raise KeyError(f"Matériau '{mat_zone2}' introuvable dans '{fichier_mgxs}'. Disponibles : {list(donnees.keys())}")
+
+    # Réordonne par énergie décroissante (emin décroissant) : 0 = rapide, 1 = thermique
+    for cle in (z1_key, z2_key):
+        donnees[cle].sort(key=lambda d: d["emin"], reverse=True)
+
+    return donnees[z1_key], donnees[z2_key]
 
 
 class Diffusion2DBase:
@@ -91,6 +168,10 @@ class Diffusion1Grp(Diffusion2DBase):
         nb_plot=20,
         reflecteur=True,
         cl_ext="zero",
+        fichier_mgxs=None,
+        script_omc="calcul_mgxs.py",
+        mat_zone1="CRAYON",
+        mat_zone2="MELANGE",
         fichier_npz="flux_diff_1grp.npz",
         fichier_png="flux_2D_1grp.png",
     ):
@@ -100,7 +181,25 @@ class Diffusion1Grp(Diffusion2DBase):
         self.fichier_npz = fichier_npz
         self.fichier_png = fichier_png
 
-        if self.reflecteur:
+        if fichier_mgxs is not None:
+            grp_z1, grp_z2 = charger_mgxs_openmc(
+                fichier_mgxs,
+                mat_zone1=mat_zone1,
+                mat_zone2=mat_zone2,
+                nb_groupes=1,
+                script_omc=script_omc,
+            )
+            if len(grp_z1) != 1:
+                raise ValueError(f"'{fichier_mgxs}' contient {len(grp_z1)} groupes (1 attendu pour Diffusion1Grp).")
+            c0, e0 = grp_z1[0], grp_z2[0]
+            z1 = self.zone1 if self.reflecteur else np.ones_like(self.zone1)
+            z2 = self.zone2 if self.reflecteur else np.zeros_like(self.zone1)
+
+            self.D = c0["D"] * z1 + e0["D"] * z2
+            self.nuSigmaf = c0["nu-fission"] * z1 + e0["nu-fission"] * z2
+            self.Sigmaa = c0["abs"] * z1 + e0["abs"] * z2
+            self.inv_v = c0["1/v"] * z1 + e0["1/v"] * z2
+        elif self.reflecteur:
             self.D = 5.61921e-01 * self.zone1 + 4.39014e-01 * self.zone2
             self.nuSigmaf = 3.83904e-02 * self.zone1 + 0.00000e+00 * self.zone2
             self.Sigmaa = 2.75549e-02 * self.zone1 + 3.58243e-03 * self.zone2
@@ -167,7 +266,7 @@ class Diffusion1Grp(Diffusion2DBase):
             color="white",
             linestyle="--",
             linewidth=1.2,
-            label="Limite cœur",
+            label="Interface",
         )
         ax_map.set_xlabel(r"$x$ (cm)")
         ax_map.set_ylabel(r"$y$ (cm)")
@@ -237,6 +336,10 @@ class Diffusion2Grp(Diffusion2DBase):
         nb_plot=6,
         reflecteur=True,
         cl_ext="zero",
+        fichier_mgxs=None,
+        script_omc="calcul_mgxs.py",
+        mat_zone1="CRAYON",
+        mat_zone2="MELANGE",
         fichier_npz="flux_diff_2grp.npz",
         fichier_png="flux_2D_2grp.png",
     ):
@@ -246,41 +349,82 @@ class Diffusion2Grp(Diffusion2DBase):
         self.fichier_npz = fichier_npz
         self.fichier_png = fichier_png
 
-        # Constantes multigroupes (0: rapide, 1: thermique)
-        l_e0 = list(map(float, "0.00000e+00  6.25000e-01  2.00000e+07  9.09666e-01  0.00000e+00  4.05551e-04  0.00000e+00  0.00000e+00  6.29867e-08  8.51667e-01  3.47425e-01  5.50132e-04".split()))
-        l_e1 = list(map(float, "1.00000e+00  0.00000e+00  6.25000e-01  2.86150e+00  0.00000e+00  1.54689e-02  0.00000e+00  0.00000e+00  3.16542e-06  1.56103e-01  4.36045e-02  2.11874e+00".split()))
-        l_c0 = list(map(float, "0.00000e+00  6.25000e-01  2.00000e+07  6.80206e-01  2.60827e-03  9.27672e-03  6.64232e-03  1.00000e+00  6.14754e-08  9.26157e-01  3.35947e-01  4.81136e-04".split()))
-        l_c1 = list(map(float, "1.00000e+00  0.00000e+00  6.25000e-01  1.97249e+00  6.78461e-02  1.00190e-01  1.64553e-01  0.00000e+00  3.11297e-06  2.19267e-01  2.57600e-02  1.44631e+00".split()))
-
-        cles = "gpr emin emax total fission abs nu-fission chi 1/v D scat_j<1 scat_j<2".split()
-        d_id = {key: i for i, key in enumerate(cles)}
-
-        z1 = self.zone1
+        z1 = self.zone1 if self.reflecteur else np.ones_like(self.zone1)
         z2 = self.zone2 if self.reflecteur else np.zeros_like(self.zone1)
-        if not self.reflecteur:
-            z1 = np.ones_like(self.zone1)
 
-        self.D = np.array([
-            l_c0[d_id["D"]] * z1 + l_e0[d_id["D"]] * z2,
-            l_c1[d_id["D"]] * z1 + l_e1[d_id["D"]] * z2,
-        ])
-        self.nuSigmaf = np.array([
-            l_c0[d_id["nu-fission"]] * z1 + l_e0[d_id["nu-fission"]] * z2,
-            l_c1[d_id["nu-fission"]] * z1 + l_e1[d_id["nu-fission"]] * z2,
-        ])
-        self.Sigmaa = np.array([
-            l_c0[d_id["abs"]] * z1 + l_e0[d_id["abs"]] * z2,
-            l_c1[d_id["abs"]] * z1 + l_e1[d_id["abs"]] * z2,
-        ])
-        self.chi = np.array([
-            l_c0[d_id["chi"]] * z1 + l_e0[d_id["chi"]] * z2,
-            l_c1[d_id["chi"]] * z1 + l_e1[d_id["chi"]] * z2,
-        ])
-        self.inv_v = np.array([
-            l_c0[d_id["1/v"]] * z1 + l_e0[d_id["1/v"]] * z2,
-            l_c1[d_id["1/v"]] * z1 + l_e1[d_id["1/v"]] * z2,
-        ])
-        self.sigma_1to2 = l_c1[d_id["scat_j<1"]] * z1 + l_e1[d_id["scat_j<1"]] * z2
+        if fichier_mgxs is not None:
+            grp_z1, grp_z2 = charger_mgxs_openmc(
+                fichier_mgxs,
+                mat_zone1=mat_zone1,
+                mat_zone2=mat_zone2,
+                nb_groupes=2,
+                script_omc=script_omc,
+            )
+            if len(grp_z1) != 2:
+                raise ValueError(f"'{fichier_mgxs}' contient {len(grp_z1)} groupes (2 attendus pour Diffusion2Grp).")
+
+            # Après tri par énergie décroissante : index 0 = rapide, index 1 = thermique
+            c0, c1 = grp_z1[0], grp_z1[1]
+            e0, e1 = grp_z2[0], grp_z2[1]
+
+            self.D = np.array([
+                c0["D"] * z1 + e0["D"] * z2,
+                c1["D"] * z1 + e1["D"] * z2,
+            ])
+            self.nuSigmaf = np.array([
+                c0["nu-fission"] * z1 + e0["nu-fission"] * z2,
+                c1["nu-fission"] * z1 + e1["nu-fission"] * z2,
+            ])
+            self.Sigmaa = np.array([
+                c0["abs"] * z1 + e0["abs"] * z2,
+                c1["abs"] * z1 + e1["abs"] * z2,
+            ])
+            self.chi = np.array([
+                c0["chi"] * z1 + e0["chi"] * z2,
+                c1["chi"] * z1 + e1["chi"] * z2,
+            ])
+            self.inv_v = np.array([
+                c0["1/v"] * z1 + e0["1/v"] * z2,
+                c1["1/v"] * z1 + e1["1/v"] * z2,
+            ])
+
+            # Ralentissement rapide -> thermique (colonne correspondant à l'indice OpenMC du groupe thermique)
+            idx_th_omc = int(round(c1["gpr"]))
+            idx_rap_omc = int(round(c0["gpr"]))
+            self.sigma_1to2 = c0[f"scat_{idx_th_omc}"] * z1 + e0[f"scat_{idx_th_omc}"] * z2
+            self.sigma_2to1 = c1[f"scat_{idx_rap_omc}"] * z1 + e1[f"scat_{idx_rap_omc}"] * z2
+        else:
+            # Constantes par défaut (0: rapide, 1: thermique)
+            l_e0 = list(map(float, "0.00000e+00  6.25000e-01  2.00000e+07  9.09666e-01  0.00000e+00  4.05551e-04  0.00000e+00  0.00000e+00  6.29867e-08  8.51667e-01  3.47425e-01  5.50132e-04".split()))
+            l_e1 = list(map(float, "1.00000e+00  0.00000e+00  6.25000e-01  2.86150e+00  0.00000e+00  1.54689e-02  0.00000e+00  0.00000e+00  3.16542e-06  1.56103e-01  4.36045e-02  2.11874e+00".split()))
+            l_c0 = list(map(float, "0.00000e+00  6.25000e-01  2.00000e+07  6.80206e-01  2.60827e-03  9.27672e-03  6.64232e-03  1.00000e+00  6.14754e-08  9.26157e-01  3.35947e-01  4.81136e-04".split()))
+            l_c1 = list(map(float, "1.00000e+00  0.00000e+00  6.25000e-01  1.97249e+00  6.78461e-02  1.00190e-01  1.64553e-01  0.00000e+00  3.11297e-06  2.19267e-01  2.57600e-02  1.44631e+00".split()))
+
+            cles = "gpr emin emax total fission abs nu-fission chi 1/v D scat_j<1 scat_j<2".split()
+            d_id = {key: i for i, key in enumerate(cles)}
+
+            self.D = np.array([
+                l_c0[d_id["D"]] * z1 + l_e0[d_id["D"]] * z2,
+                l_c1[d_id["D"]] * z1 + l_e1[d_id["D"]] * z2,
+            ])
+            self.nuSigmaf = np.array([
+                l_c0[d_id["nu-fission"]] * z1 + l_e0[d_id["nu-fission"]] * z2,
+                l_c1[d_id["nu-fission"]] * z1 + l_e1[d_id["nu-fission"]] * z2,
+            ])
+            self.Sigmaa = np.array([
+                l_c0[d_id["abs"]] * z1 + l_e0[d_id["abs"]] * z2,
+                l_c1[d_id["abs"]] * z1 + l_e1[d_id["abs"]] * z2,
+            ])
+            self.chi = np.array([
+                l_c0[d_id["chi"]] * z1 + l_e0[d_id["chi"]] * z2,
+                l_c1[d_id["chi"]] * z1 + l_e1[d_id["chi"]] * z2,
+            ])
+            self.inv_v = np.array([
+                l_c0[d_id["1/v"]] * z1 + l_e0[d_id["1/v"]] * z2,
+                l_c1[d_id["1/v"]] * z1 + l_e1[d_id["1/v"]] * z2,
+            ])
+            self.sigma_1to2 = l_c1[d_id["scat_j<1"]] * z1 + l_e1[d_id["scat_j<1"]] * z2
+            self.sigma_2to1 = np.zeros_like(self.sigma_1to2)
 
         self.phi = np.ones((2, len(self.l_x), len(self.l_y)))
         self.dt = 0.5 / (2 * (self.D / self.inv_v).max() * (1 / dx**2 + 1 / dy**2))
@@ -340,7 +484,7 @@ class Diffusion2Grp(Diffusion2DBase):
             [self.ymid, self.ymid, self.ymin],
             "w--",
             lw=1.2,
-            label="Limite cœur",
+            label="Interface",
         )
         ax_map0.set_xlabel(r"$x$ (cm)")
         ax_map0.set_ylabel(r"$y$ (cm)")
@@ -360,7 +504,7 @@ class Diffusion2Grp(Diffusion2DBase):
             [self.ymid, self.ymid, self.ymin],
             "w--",
             lw=1.2,
-            label="Limite cœur",
+            label="Interface",
         )
         ax_map1.set_xlabel(r"$x$ (cm)")
         ax_map1.set_ylabel(r"$y$ (cm)")
@@ -392,9 +536,10 @@ class Diffusion2Grp(Diffusion2DBase):
                 / self.keff
             )
 
-            ralent = self.sigma_1to2[1:-1, 1:-1] * self.phi[0, 1:-1, 1:-1]
-            scatering[0] = -ralent
-            scatering[1] = +ralent
+            ralent_1to2 = self.sigma_1to2[1:-1, 1:-1] * self.phi[0, 1:-1, 1:-1]
+            ralent_2to1 = self.sigma_2to1[1:-1, 1:-1] * self.phi[1, 1:-1, 1:-1]
+            scatering[0] = -ralent_1to2 + ralent_2to1
+            scatering[1] = +ralent_1to2 - ralent_2to1
 
             old_tot = self.phi.sum()
             self.phi[:, 1:-1, 1:-1] += (
@@ -436,31 +581,41 @@ class Diffusion2Grp(Diffusion2DBase):
 
 
 if __name__ == "__main__":
-    # Exemple 1 : Simulation à 1 groupe -> sauvegarde automatique dans 'flux_diff_1grp.npz'
+    # Exemple 1 : Cellule crayon REP à 1 groupe (lance OpenMC si le fichier n'existe pas)
     sim1 = Diffusion1Grp(
         xmin=0.0,
-        xmid=50.0,
-        xmax=100.0,
+        xmid=0.35,
+        xmax=0.63,
         ymin=0.0,
-        ymid=50.0,
-        ymax=100.0,
-        dx=1.0,
-        dy=1.0,
-        t_max=1e-2,
+        ymid=0.35,
+        ymax=0.63,
+        dx=0.01,
+        dy=0.01,
+        t_max=5e-7,
+        cl_ext="reflexion",
+        fichier_mgxs="omc_mgxs_mat_1grp.txt",
+        script_omc="calcul_mgxs.py",
+        mat_zone1="CRAYON",
+        mat_zone2="MELANGE",
     )
     sim1.run(show=False)
 
-    # Exemple 2 : Simulation à 2 groupes -> sauvegarde automatique dans 'flux_diff_2grp.npz'
+    # Exemple 2 : Cellule crayon REP à 2 groupes (lance OpenMC si le fichier n'existe pas)
     sim2 = Diffusion2Grp(
         xmin=0.0,
-        xmid=50.0,
-        xmax=100.0,
+        xmid=0.35,
+        xmax=0.63,
         ymin=0.0,
-        ymid=50.0,
-        ymax=100.0,
-        dx=1.0,
-        dy=1.0,
-        t_max=1e-3,
+        ymid=0.35,
+        ymax=0.63,
+        dx=0.01,
+        dy=0.01,
+        t_max=5e-7,
+        cl_ext="reflexion",
+        fichier_mgxs="omc_mgxs_mat_2grp.txt",
+        script_omc="calcul_mgxs.py",
+        mat_zone1="CRAYON",
+        mat_zone2="MELANGE",
     )
     sim2.run(show=False)
 
