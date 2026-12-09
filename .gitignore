@@ -4,3 +4,8 @@ venv/
 .env
 *.png
 *.npz
+*.h5
+*.out
+*.xml
+*.txt
+xsdata/
