@@ -1,0 +1,18 @@
+==================== MATERIAU : COEUR ====================
+# MOYENNES
+ gpr          emin         emax         total        fission      abs          nu-fission   chi          1/v          D            scat_0      
+ 0.00000e+00  0.00000e+00  2.00000e+07  8.16177e-01  1.63474e-02  2.81812e-02  3.99161e-02  1.00000e+00  6.45376e-07  7.25246e-01  4.44199e-01
+
+# ECARTS-TYPES
+ gpr          emin         emax         total        fission      abs          nu-fission   chi          1/v          D            scat_0      
+ 0.00000e+00  0.00000e+00  2.00000e+07  1.30299e-03  4.32170e-05  6.60236e-05  1.05278e-04  2.56320e-03  1.77802e-09  2.20147e-03  9.94966e-04
+
+==================== MATERIAU : EAU ====================
+# MOYENNES
+ gpr          emin         emax         total        fission      abs          nu-fission   chi          1/v          D            scat_0      
+ 0.00000e+00  0.00000e+00  2.00000e+07  1.72782e+00  0.00000e+00  1.38109e-02  0.00000e+00  0.00000e+00  2.81799e-06  3.17471e-01  1.03586e+00
+
+# ECARTS-TYPES
+ gpr          emin         emax         total        fission      abs          nu-fission   chi          1/v          D            scat_0      
+ 0.00000e+00  0.00000e+00  2.00000e+07  2.81771e-03  0.00000e+00  2.49023e-05  0.00000e+00  0.00000e+00  5.09727e-09  9.11786e-04  2.59033e-03
+
