@@ -587,43 +587,101 @@ class Diffusion2Grp(Diffusion2DBase):
 
 
 if __name__ == "__main__":
-    # Exemple 1 : Réacteur 2D 1 groupe COEUR / EAU (lance omc.py si le fichier n'existe pas)
-    sim1 = Diffusion1Grp(
+    # =========================================================================
+    # 1. Échelle cœur : quart de REP 900 (aire équivalente + 30 cm d'eau)
+    # =========================================================================
+    sim1_rep = Diffusion1Grp(
         xmin=0.0,
-        xmid=50.0,
-        xmax=100.0,
+        xmid=134.0,
+        xmax=164.0,
         ymin=0.0,
-        ymid=50.0,
-        ymax=100.0,
-        dx=1.0,
-        dy=1.0,
+        ymid=134.0,
+        ymax=164.0,
+        dx=2.0,
+        dy=2.0,
         t_max=1e-2,
+        reflecteur=True,
         cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_1grp.txt",
-        script_omc="omc.py",
+        script_omc="omc_5.py",
         mat_zone1="COEUR",
         mat_zone2="EAU",
+        fichier_npz="flux_rep900_1grp.npz",
+        fichier_png="flux_rep900_1grp.png",
     )
-    sim1.run(show=False)
+    sim1_rep.run(show=False)
 
-    # Exemple 2 : Réacteur 2D 2 groupes COEUR / EAU (lance omc.py si le fichier n'existe pas)
-    sim2 = Diffusion2Grp(
+    sim2_rep = Diffusion2Grp(
         xmin=0.0,
-        xmid=50.0,
-        xmax=100.0,
+        xmid=134.0,
+        xmax=164.0,
         ymin=0.0,
-        ymid=50.0,
-        ymax=100.0,
-        dx=1.0,
-        dy=1.0,
-        t_max=1e-3,
+        ymid=134.0,
+        ymax=164.0,
+        dx=2.0,
+        dy=2.0,
+        t_max=4e-3,
+        reflecteur=True,
         cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_2grp.txt",
-        script_omc="omc.py",
+        script_omc="omc_5.py",
         mat_zone1="COEUR",
         mat_zone2="EAU",
+        fichier_npz="flux_rep900_2grp.npz",
+        fichier_png="flux_rep900_2grp.png",
     )
-    sim2.run(show=False)
+    sim2_rep.run(show=False)
 
-    # Ouvre simultanément les deux fenêtres Matplotlib
+    # =========================================================================
+    # 2. Échelle cellule : quart de cellule crayon REP (pitch / 2 = 0.63 cm)
+    #    COEUR seul (déjà homogénéisé par omc_5.py) + réflexion -> mesure k_inf
+    # =========================================================================
+    sim1_cell = Diffusion1Grp(
+        xmin=0.0,
+        xmid=0.63,
+        xmax=0.63,
+        ymin=0.0,
+        ymid=0.63,
+        ymax=0.63,
+        dx=0.21,
+        dy=0.21,
+        t_max=1e-4,
+        reflecteur=False,
+        cl_ext="reflexion",
+        fichier_mgxs="omc_mgxs_mat_1grp.txt",
+        script_omc="omc_5.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
+        fichier_npz="flux_cellule_1grp.npz",
+        fichier_png="flux_cellule_1grp.png",
+    )
+    sim1_cell.run(show=False)
+
+    sim2_cell = Diffusion2Grp(
+        xmin=0.0,
+        xmid=0.63,
+        xmax=0.63,
+        ymin=0.0,
+        ymid=0.63,
+        ymax=0.63,
+        dx=0.21,
+        dy=0.21,
+        t_max=1.5e-4,
+        reflecteur=False,
+        cl_ext="reflexion",
+        fichier_mgxs="omc_mgxs_mat_2grp.txt",
+        script_omc="omc_5.py",
+        mat_zone1="COEUR",
+        mat_zone2="EAU",
+        fichier_npz="flux_cellule_2grp.npz",
+        fichier_png="flux_cellule_2grp.png",
+    )
+    sim2_cell.run(show=False)
+
+    # Comparaison des deux échelles (fuites globales du REP 900 vs réseau infini)
+    print("\n=== Comparaison des échelles ===")
+    print(f"1 grp : k_inf (cellule) = {sim1_cell.keff:.5f} | k_eff (REP 900) = {sim1_rep.keff:.5f} | Δk = {sim1_cell.keff - sim1_rep.keff:.5f}")
+    print(f"2 grp : k_inf (cellule) = {sim2_cell.keff:.5f} | k_eff (REP 900) = {sim2_rep.keff:.5f} | Δk = {sim2_cell.keff - sim2_rep.keff:.5f}")
+
+    # Ouvre simultanément les quatre fenêtres Matplotlib
     plt.show()
