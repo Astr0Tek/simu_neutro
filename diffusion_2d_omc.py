@@ -633,55 +633,55 @@ if __name__ == "__main__":
     sim2_rep.run(show=False)
 
     # =========================================================================
-    # 2. Échelle cellule : quart de cellule crayon REP (pitch / 2 = 0.63 cm)
-    #    COEUR seul (déjà homogénéisé par omc_5.py) + réflexion -> mesure k_inf
+    # 2. Échelle crayon : mêmes paramètres physiques, dimensions réduites
+    #    (quart de cellule pitch/2 = 0.63 cm, carré équivalent à r0 = 0.39 cm)
     # =========================================================================
-    sim1_cell = Diffusion1Grp(
+    sim1_crayon = Diffusion1Grp(
         xmin=0.0,
-        xmid=0.63,
+        xmid=0.35,
         xmax=0.63,
         ymin=0.0,
-        ymid=0.63,
+        ymid=0.35,
         ymax=0.63,
-        dx=0.21,
-        dy=0.21,
-        t_max=1e-4,
-        reflecteur=False,
-        cl_ext="reflexion",
+        dx=0.07,
+        dy=0.07,
+        t_max=2e-5,
+        reflecteur=True,
+        cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_1grp.txt",
         script_omc="omc_5.py",
         mat_zone1="COEUR",
         mat_zone2="EAU",
-        fichier_npz="flux_cellule_1grp.npz",
-        fichier_png="flux_cellule_1grp.png",
+        fichier_npz="flux_crayon_1grp.npz",
+        fichier_png="flux_crayon_1grp.png",
     )
-    sim1_cell.run(show=False)
+    sim1_crayon.run(show=False)
 
-    sim2_cell = Diffusion2Grp(
+    sim2_crayon = Diffusion2Grp(
         xmin=0.0,
-        xmid=0.63,
+        xmid=0.35,
         xmax=0.63,
         ymin=0.0,
-        ymid=0.63,
+        ymid=0.35,
         ymax=0.63,
-        dx=0.21,
-        dy=0.21,
-        t_max=1.5e-4,
-        reflecteur=False,
-        cl_ext="reflexion",
+        dx=0.07,
+        dy=0.07,
+        t_max=3e-6,
+        reflecteur=True,
+        cl_ext="zero",
         fichier_mgxs="omc_mgxs_mat_2grp.txt",
         script_omc="omc_5.py",
         mat_zone1="COEUR",
         mat_zone2="EAU",
-        fichier_npz="flux_cellule_2grp.npz",
-        fichier_png="flux_cellule_2grp.png",
+        fichier_npz="flux_crayon_2grp.npz",
+        fichier_png="flux_crayon_2grp.png",
     )
-    sim2_cell.run(show=False)
+    sim2_crayon.run(show=False)
 
-    # Comparaison des deux échelles (fuites globales du REP 900 vs réseau infini)
+    # Comparaison des deux échelles
     print("\n=== Comparaison des échelles ===")
-    print(f"1 grp : k_inf (cellule) = {sim1_cell.keff:.5f} | k_eff (REP 900) = {sim1_rep.keff:.5f} | Δk = {sim1_cell.keff - sim1_rep.keff:.5f}")
-    print(f"2 grp : k_inf (cellule) = {sim2_cell.keff:.5f} | k_eff (REP 900) = {sim2_rep.keff:.5f} | Δk = {sim2_cell.keff - sim2_rep.keff:.5f}")
+    print(f"1 grp : k_eff (REP 900) = {sim1_rep.keff:.5f} | k_eff (crayon) = {sim1_crayon.keff:.5f}")
+    print(f"2 grp : k_eff (REP 900) = {sim2_rep.keff:.5f} | k_eff (crayon) = {sim2_crayon.keff:.5f}")
 
     # Ouvre simultanément les quatre fenêtres Matplotlib
     plt.show()
