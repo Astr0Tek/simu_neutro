@@ -20,8 +20,11 @@ MGXS_TYPES = [
     "diffusion-coefficient",
 ]
 
-XS_PATH = "/home/lchaz/projet/xsdata/omc/jeff33_all/_cross_sections.xml"
-
+CHEMINS_XS = [
+    "/home/lchaz/projet/xsdata/omc/jeff33_all/_cross_sections.xml",
+    "/media/xsdata/omc/jeff33_all/_cross_sections.xml",
+]
+XS_PATH = next((c for c in CHEMINS_XS if os.path.exists(c)), CHEMINS_XS[0])
 
 def creer_materiaux():
     """Définit les matériaux d'une cellule REP standard à 300 K
